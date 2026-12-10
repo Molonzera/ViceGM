@@ -20,6 +20,8 @@ pub use victory_gpu::frames_begun;
 pub mod modules;
 #[cfg(windows)]
 pub mod mousehook;
+#[cfg(windows)]
+pub mod native_gfx;
 mod registry;
 pub mod runtime;
 

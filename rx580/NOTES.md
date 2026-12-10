@@ -41,6 +41,10 @@ The skip groups (`rx580/skip`) hold shader hashes only. Where they came from: th
 
 `rx580/modmenu` (.NET 8 SDK: `dotnet build rx580/modmenu -c Release`). `run_rx580.ps1` starts it. Numpad 0 (or top-row 0, F8, Insert) shows and hides it, 8/2 move, 4/6 change, 5 select, 7/9 change the page; without a number pad the arrows, Enter and Tab / Page Up / Page Down do the same (only while the menu is open). English and Turkish (Tools page). It changes passes (off, every 2nd or 4th frame), object and vehicle detail, ambient light, the largest texture size, sound and frame generation while the game runs, and saves your set. Groups on the Risky page leave ghosts or black areas when off: a pass that makes something is off while another that shows it still runs.
 
+## Native graphics settings (ViceGM)
+
+`crates/victory-hle/src/native_gfx.rs` sets the title's own graphics settings (shadows, water, vegetation, texture distances: about 80 options) while it runs, the way LARP 1.3.0 does on the same build: hooks at `frame_settings_mgr_apply` (title+0x1D70C40) and `frame_settings_mgr_needs_update` (title+0x4F6C90). Lines `@gfx.<key>=<value>` of the `VICTORY_SKIP_FILE` file set them (`default` gives the title's value back); at the title's first settings apply the options and the title's values are written to `vicegm_gfx.txt` beside that file. `VICTORY_NATIVE_GFX=0` turns it off. Most options are marked untested by LARP: each must be measured on the RX 580 before it goes into a preset.
+
 ## Running it
 
 `rx580/run_rx580.ps1` has all the settings used in the last test (PowerShell, not as administrator). Build first, put `D3D12Core.dll` in a `D3D12` folder next to `victory.exe`, then:
