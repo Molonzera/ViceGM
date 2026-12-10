@@ -533,6 +533,9 @@ class Menu : Form
         A(o, "Paste settings code", "loads a settings code copied from Discord", PasteCode);
         A(o, "Graphics: game defaults", "every SCREEN / QUALITY / SHADOWS / TEXTURES / WATER row back to the game's own value",
             () => { foreach (var x in all.Where(x => x.Labels != null)) x.At = -1; Apply(); });
+        ADyn(o, "optiscaler", () => F("OptiScaler: {0}", T(Opti.Installed(Opti.GameDir()) ? "ON" : "OFF")),
+            "Experimental upscaler / frame generation layer (official release from GitHub, installed as dxgi.dll beside victory.exe). Takes effect at the next start. Its own menu: Home",
+            ToggleOptiScaler);
         LoadGfx();
         pages = all.Select(x => x.Page).Distinct().ToArray();
         if (preview) return;
@@ -552,6 +555,26 @@ class Menu : Form
         W.SetWindowsHookEx(13, hook, W.GetModuleHandleW(null), 0);
         mouseHook = OnMouse;
         W.SetWindowsHookEx(14, mouseHook, W.GetModuleHandleW(null), 0);
+    }
+
+    // ---- OptiScaler on/off (Tools) ----
+    bool optiBusy;
+
+    void ToggleOptiScaler()
+    {
+        if (optiBusy) { Say(T("OptiScaler: please wait")); return; }
+        string dir = Opti.GameDir();
+        if (dir == null) { Say(T("OptiScaler: victory.exe not found")); return; }
+        bool on = !Opti.Installed(dir);
+        optiBusy = true;
+        Say(T(on ? "OptiScaler: installing..." : "OptiScaler: removing..."));
+        Task.Run(() =>
+        {
+            string msg;
+            try { msg = on ? Opti.Install(dir, s => BeginInvoke(() => { Say(T(s)); Invalidate(); })) : Opti.Remove(dir); }
+            catch (Exception e) { msg = "OptiScaler: " + e.Message; }
+            BeginInvoke(() => { optiBusy = false; Say(T(msg)); Invalidate(); });
+        });
     }
 
     // ---- ViceGM native graphics (victory-hle native_gfx) ----
@@ -1831,6 +1854,16 @@ class Menu : Form
     [STAThread]
     static void Main()
     {
+        // modmenu.exe --opti-test <folder with victory.exe> on|off: the OptiScaler switch without the menu (prints the result).
+        if (Arg("opti-test", null) is { } od)
+        {
+            var a = Environment.GetCommandLineArgs();
+            bool on = a[^1] == "on";
+            string r;
+            try { r = on ? Opti.Install(od, Console.WriteLine) : Opti.Remove(od); } catch (Exception e) { r = "error: " + e.Message; }
+            File.WriteAllText(Path.Combine(od, "opti-test.txt"), r + "\ninstalled=" + Opti.Installed(od));
+            return;
+        }
         string pv = Arg("preview", null);
         if (pv != null)
         {
