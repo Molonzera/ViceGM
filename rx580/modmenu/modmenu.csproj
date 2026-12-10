@@ -7,4 +7,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- ViceGM native graphics: made by the ignored test write_menu_catalog of victory-hle (native_gfx.rs) -->
+    <None Include="gfx_options.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

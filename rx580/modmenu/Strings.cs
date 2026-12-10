@@ -730,6 +730,25 @@ static class Loc
     {
         // Header & status
         ["mod menu"] = ("mod menü", "menu de mods", "menu de mods", "قائمة التعديلات"),
+        // ViceGM native graphics pages
+        ["SCREEN"] = ("EKRAN", "TELA", "ÉCRAN", "الشاشة"),
+        ["QUALITY"] = ("KALİTE", "QUALIDADE", "QUALITÉ", "الجودة"),
+        ["SHADOWS"] = ("GÖLGELER", "SOMBRAS", "OMBRES", "الظلال"),
+        ["TEXTURES"] = ("DOKULAR", "TEXTURAS", "TEXTURES", "الخامات"),
+        ["WATER & FOG"] = ("SU VE SİS", "ÁGUA E NÉVOA", "EAU ET BRUME", "الماء والضباب"),
+        ["game"] = ("oyun", "jogo", "jeu", "اللعبة"),
+        ["game: {0}"] = ("oyun: {0}", "jogo: {0}", "jeu : {0}", "اللعبة: {0}"),
+        ["takes effect when the game starts again"] = ("oyun yeniden açılınca geçerli olur", "vale quando o jogo for reiniciado", "s'applique au prochain lancement du jeu", "يسري عند إعادة تشغيل اللعبة"),
+        ["the picture is rebuilt (a short pause)"] = ("görüntü yeniden kurulur (kısa bir duraklama)", "a imagem é refeita (uma pausa curta)", "l'image est reconstruite (courte pause)", "تُعاد بناء الصورة (توقف قصير)"),
+        ["untested on RX 580"] = ("RX 580'de denenmedi", "não testado na RX 580", "non testé sur RX 580", "غير مُجرَّب على RX 580"),
+        ["Graphics: game defaults"] = ("Grafik: oyunun varsayılanları", "Gráficos: padrão do jogo", "Graphismes : valeurs du jeu", "الرسومات: إعدادات اللعبة"),
+        ["every SCREEN / QUALITY / SHADOWS / TEXTURES / WATER row back to the game's own value"] = ("EKRAN / KALİTE / GÖLGELER / DOKULAR / SU satırları oyunun kendi değerine döner", "todas as linhas de TELA / QUALIDADE / SOMBRAS / TEXTURAS / ÁGUA voltam ao valor do próprio jogo", "chaque ligne ÉCRAN / QUALITÉ / OMBRES / TEXTURES / EAU revient à la valeur du jeu", "كل صفوف الشاشة / الجودة / الظلال / الخامات / الماء تعود لقيمة اللعبة"),
+        ["low"] = ("düşük", "baixo", "bas", "منخفض"),
+        ["medium"] = ("orta", "médio", "moyen", "متوسط"),
+        ["high"] = ("yüksek", "alto", "élevé", "مرتفع"),
+        ["ultra"] = ("ultra", "ultra", "ultra", "فائق"),
+        ["off"] = ("kapalı", "desligado", "désactivé", "إيقاف"),
+        ["on"] = ("açık", "ligado", "activé", "تشغيل"),
         ["10 s average"] = ("10 sn ortalama", "média de 10 s", "moyenne 10 s", "متوسط 10 ث"),
         ["waiting for the game"] = ("oyun bekleniyor", "aguardando o jogo", "en attente du jeu", "في انتظار اللعبة"),
 

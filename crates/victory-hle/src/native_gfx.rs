@@ -346,9 +346,46 @@ unsafe extern "C" fn asking(regs: *mut Regs) {
     );
 }
 
-/// The options for the menu, one a line, tab separated: key, page (picture
-/// or untested), when (now, reset or start), label, the title's value, the
-/// value asked, then the choices as `text=value`; about last.
+/// The menu tab of an option, as LARP's settings look groups them
+/// (`larp-hle` `settings/look.rs` `untested_tab`): the tested options on
+/// `display`, the untested ones by their key.
+fn tab(d: &Setting) -> &'static str {
+    let key = d.key;
+    if d.page == Page::Picture {
+        "display"
+    } else if key.contains("shadow") || key.starts_with("rt_") {
+        "shadows"
+    } else if key.starts_with("water") || key.starts_with("volumetrics") {
+        "water"
+    } else if key.starts_with("tex_")
+        || key.contains("lod")
+        || key.contains("texture")
+        || key.contains("mip")
+        || key.contains("cull")
+        || key.contains("decoration")
+        || key == "object_detail_distance"
+    {
+        "textures"
+    } else {
+        "quality"
+    }
+}
+
+/// The catalog with none of the title's values: what the menu ships with
+/// (`rx580/modmenu/gfx_options.txt`).
+pub fn menu_catalog() -> String {
+    let opts: Vec<Opt> = SETTINGS
+        .iter()
+        .filter(|s| s.target.in_block())
+        .map(|def| Opt { def, want: None, running: None, title: None })
+        .collect();
+    catalog(&opts)
+}
+
+/// The options for the menu, one a line, tab separated: key, menu tab
+/// (display, quality, shadows, textures, water), page (picture = tested,
+/// untested), when (now, reset or start), label, the title's value, the
+/// value asked, then the choices as `text=value` joined by `|`; about last.
 fn catalog(opts: &[Opt]) -> String {
     let mut out = String::from("# ViceGM native graphics options (written by victory.exe at the title's first settings apply)\n");
     for o in opts {
@@ -365,8 +402,9 @@ fn catalog(opts: &[Opt]) -> String {
         let num = |v: Option<f64>| v.map_or(String::new(), |v| v.to_string());
         let choices: Vec<String> = d.choices.iter().map(|c| format!("{}={}", c.text, c.value)).collect();
         out.push_str(&format!(
-            "{}\t{page}\t{when}\t{}\t{}\t{}\t{}\t{}\n",
+            "{}\t{}\t{page}\t{when}\t{}\t{}\t{}\t{}\t{}\n",
             d.key,
+            tab(d),
             d.label,
             num(o.title),
             num(o.want),
@@ -391,6 +429,22 @@ mod tests {
         assert_eq!(parse(fr, "40"), Some(Some(40.0)));
         assert_eq!(parse(fr, " default "), Some(None));
         assert_eq!(parse(fr, "fast"), None);
+    }
+
+    /// Writes the menu's copy of the catalog to the file `VICEGM_CATALOG_OUT`
+    /// names (`cargo test -p victory-hle --lib write_menu_catalog -- --ignored`).
+    #[test]
+    #[ignore]
+    fn write_menu_catalog() {
+        let out = std::env::var("VICEGM_CATALOG_OUT").expect("VICEGM_CATALOG_OUT");
+        std::fs::write(out, menu_catalog()).unwrap();
+    }
+
+    #[test]
+    fn every_catalog_line_has_nine_fields() {
+        for line in menu_catalog().lines().skip(1) {
+            assert_eq!(line.split('\t').count(), 9, "{line}");
+        }
     }
 
     #[test]

@@ -60,6 +60,11 @@ class Item
     public Action Run;          // eylem
     public Func<string> Info;   // yalniz gosterilen deger (SHADERS sayfasi)
     public Func<int> Tone;      // 0 notr, 1 iyi, 2 uyari, 3 kotu
+    // ViceGM native graphics (victory-hle native_gfx): the choices' texts, written as the value of the
+    // live line @gfx.<key>= (a number as text could lose digits: a resolution is width*65536+height).
+    public string[] Labels;
+    public string GfxKey;
+    public string[] NoteFlags;  // short remarks shown on their own line under the note
     public bool IsGroup => Steps == null && Run == null && Info == null;
 }
 
@@ -215,11 +220,15 @@ class Menu : Form
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
     const string ShaderPage = "SHADERS";
 
-    // renkler
-    static readonly Color Bg1 = Color.FromArgb(22, 24, 31), Bg2 = Color.FromArgb(12, 13, 17), Line = Color.FromArgb(40, 255, 255, 255);
-    static readonly Color Accent = Color.FromArgb(255, 150, 66), TextC = Color.FromArgb(234, 237, 243), Dim = Color.FromArgb(132, 140, 154);
-    static readonly Color SelBg = Color.FromArgb(36, 41, 53), Card = Color.FromArgb(27, 30, 39);
-    static readonly Color Good = Color.FromArgb(108, 226, 148), Warn = Color.FromArgb(255, 196, 86), Bad = Color.FromArgb(255, 110, 110), Neutral = Color.FromArgb(210, 214, 224);
+    // ViceGM neon: night-purple background, hot pink and cyan neon, a sunset sun behind the header.
+    static readonly Color Bg1 = Color.FromArgb(38, 12, 62), Bg2 = Color.FromArgb(9, 6, 22), Line = Color.FromArgb(170, 255, 45, 149);
+    static readonly Color Accent = Color.FromArgb(255, 45, 149), Accent2 = Color.FromArgb(0, 229, 255), Violet = Color.FromArgb(150, 70, 255);
+    static readonly Color Sun1 = Color.FromArgb(255, 214, 60), Sun2 = Color.FromArgb(255, 45, 149);
+    static readonly Color TextC = Color.FromArgb(247, 238, 255), Dim = Color.FromArgb(160, 138, 196);
+    static readonly Color SelBg = Color.FromArgb(64, 22, 92), Card = Color.FromArgb(26, 12, 44);
+    static readonly Color Good = Color.FromArgb(0, 240, 196), Warn = Color.FromArgb(255, 200, 64), Bad = Color.FromArgb(255, 72, 112), Neutral = Color.FromArgb(214, 204, 236);
+    const string Brand = "VICEGM";
+    const string HeadFont = "Bahnschrift";
 
     readonly List<Item> all = new();
     readonly string[] pages;
@@ -522,6 +531,9 @@ class Menu : Form
         // instead: copy it, paste it in Discord; the other player copies it and pastes it here.
         A(o, "Copy settings code", "copies every setting as one line of text, to share in Discord", CopyCode);
         A(o, "Paste settings code", "loads a settings code copied from Discord", PasteCode);
+        A(o, "Graphics: game defaults", "every SCREEN / QUALITY / SHADOWS / TEXTURES / WATER row back to the game's own value",
+            () => { foreach (var x in all.Where(x => x.Labels != null)) x.At = -1; Apply(); });
+        LoadGfx();
         pages = all.Select(x => x.Page).Distinct().ToArray();
         if (preview) return;
 
@@ -542,6 +554,98 @@ class Menu : Form
         W.SetWindowsHookEx(14, mouseHook, W.GetModuleHandleW(null), 0);
     }
 
+    // ---- ViceGM native graphics (victory-hle native_gfx) ----
+    // gfx_options.txt (beside the menu) lists the game's own graphics settings, one a line, tab separated:
+    // key, tab, page, when, label, game value, asked value, choices (text=value|...), about. vicegm_gfx.txt
+    // (beside the skip file) is the same list victory.exe writes with the game's own values once it applies them.
+    static readonly string[] GfxTabs = { "display", "quality", "shadows", "textures", "water" };
+    static readonly string[] GfxPages = { "SCREEN", "QUALITY", "SHADOWS", "TEXTURES", "WATER & FOG" };
+    static readonly string GfxCatalog = Path.Combine(AppContext.BaseDirectory, "gfx_options.txt");
+    static readonly string GfxGameFile = Path.Combine(Path.GetDirectoryName(SkipFile) ?? State, "vicegm_gfx.txt");
+    readonly Dictionary<string, double> gfxGame = new();
+    DateTime gfxGameTime;
+
+    void LoadGfx()
+    {
+        if (!File.Exists(GfxCatalog)) return;
+        var rows = new List<Item>();
+        foreach (var line in File.ReadAllLines(GfxCatalog))
+        {
+            if (line.StartsWith('#')) continue;
+            var f = line.Split('\t');
+            if (f.Length < 9) continue;
+            int tab = Array.IndexOf(GfxTabs, f[1]);
+            if (tab < 0) continue;
+            var choices = f[7].Split('|').Select(c => c.Split('=')).Where(c => c.Length == 2).ToArray();
+            if (choices.Length == 0) continue;
+            // kept in English here (T() runs at draw time on the whole note); the flags go on their own line
+            string when = f[3] switch
+            {
+                "start" => "takes effect when the game starts again",
+                "reset" => "the picture is rebuilt (a short pause)",
+                _ => null,
+            };
+            string untested = f[2] == "untested" ? "untested on RX 580" : null;
+            rows.Add(new Item
+            {
+                Page = GfxPages[tab],
+                Key = "gfx." + f[0],
+                Live = "gfx." + f[0],
+                GfxKey = f[0],
+                Name = f[4],
+                Note = f[8],
+                NoteFlags = new[] { when, untested }.Where(s => s != null).ToArray(),
+                Labels = choices.Select(c => c[0]).ToArray(),
+                Steps = choices.Select(c => float.Parse(c[1], Inv)).ToArray(),
+            });
+        }
+        // the graphics pages come first, in RDR2's order: screen, quality, shadows, textures, water
+        all.InsertRange(0, rows.OrderBy(x => Array.IndexOf(GfxPages, x.Page)));
+    }
+
+    /// The game's own values, from vicegm_gfx.txt when victory.exe has written it.
+    void ReadGfxGame()
+    {
+        try
+        {
+            if (!File.Exists(GfxGameFile)) return;
+            var t = File.GetLastWriteTimeUtc(GfxGameFile);
+            if (t == gfxGameTime) return;
+            gfxGameTime = t;
+            gfxGame.Clear();
+            foreach (var line in File.ReadAllLines(GfxGameFile))
+            {
+                var f = line.Split('\t');
+                if (f.Length >= 9 && double.TryParse(f[5], NumberStyles.Float, Inv, out var v)) gfxGame[f[0]] = v;
+            }
+        }
+        catch (IOException) { }
+    }
+
+    /// The choice nearest the game's own value; none while it is not known.
+    int? GfxGameIndex(Item x)
+    {
+        if (x.GfxKey == null || !gfxGame.TryGetValue(x.GfxKey, out var v)) return null;
+        return Enumerable.Range(0, x.Steps.Length).MinBy(n => Math.Abs(x.Steps[n] - v));
+    }
+
+    /// What a native graphics row shows while the menu leaves it to the game.
+    string GfxGameText(Item x)
+    {
+        if (x.GfxKey == null || !gfxGame.TryGetValue(x.GfxKey, out var v)) return T("game");
+        int n = GfxGameIndex(x) ?? 0;
+        string s = Math.Abs(x.Steps[n] - v) < 1e-3 ? T(x.Labels[n]) : v.ToString("0.###", Inv);
+        return F("game: {0}", s);
+    }
+
+    /// The note card's default for a native graphics row: the game's own value, or "game" while it is not known.
+    string GfxDefaultText(Item x)
+    {
+        if (x.GfxKey == null || !gfxGame.TryGetValue(x.GfxKey, out var v)) return T("game");
+        int n = GfxGameIndex(x) ?? 0;
+        return Math.Abs(x.Steps[n] - v) < 1e-3 ? T(x.Labels[n]) : v.ToString("0.###", Inv);
+    }
+
     string T(string key) => Loc.T(lang, key);
     string F(string key, params object[] args) => Loc.F(lang, key, args);
     string ItemName(Item x) => x.DynamicName != null ? x.DynamicName() : T(x.Name);
@@ -557,6 +661,7 @@ class Menu : Form
         if (ticks % 4 == 0) tail.Poll();
         if (ticks % 2 == 0) PollPipePrep();
         if (ticks % 120 == 1) CountCache();
+        if (ticks % 8 == 3) ReadGfxGame();
     }
 
     string FormatPipePrep()
@@ -713,6 +818,8 @@ class Menu : Form
 
     int Near(Item x)
     {
+        // a native graphics row starts from the game's own value (the middle choice while it is not known)
+        if (x.Labels != null) return GfxGameIndex(x) ?? x.Steps.Length / 2;
         float v = x.Mul != null ? 1f : x.Rva != 0 ? ReadF(x.Rva) ?? x.Steps[0] : 0.6f;
         return Enumerable.Range(0, x.Steps.Length).MinBy(n => Math.Abs(x.Steps[n] - v));
     }
@@ -1030,7 +1137,8 @@ class Menu : Form
                 var f = Path.Combine(Boot, "skip_" + x.Key + ".txt");
                 if (File.Exists(f)) t.Append(x.Rate == 1 ? "%0\n" : "%" + x.Rate + "\n").Append(File.ReadAllText(f)).Append('\n'); else Say(F("missing: {0}", f));
             }
-            foreach (var x in all.Where(x => x.Live != null && x.At >= 0)) t.Append('@').Append(x.Live).Append('=').Append(x.Steps[x.At].ToString(Inv)).Append('\n');
+            foreach (var x in all.Where(x => x.Live != null && x.At >= 0))
+                t.Append('@').Append(x.Live).Append('=').Append(x.Labels != null ? x.Labels[x.At] : x.Steps[x.At].ToString(Inv)).Append('\n');
             if (prepFinishToken > 0) t.Append("@pipeprep_finish=").Append(prepFinishToken.ToString(Inv)).Append('\n');
             if (run != null || File.Exists(SkipFile)) { Directory.CreateDirectory(Path.GetDirectoryName(SkipFile)); File.WriteAllText(SkipFile, t.ToString()); }
             foreach (var x in all.Where(x => x.Rva != 0 && x.At >= 0 && modBase != 0))
@@ -1288,6 +1396,37 @@ class Menu : Form
         }
     }
 
+    // The first row drawn on a page longer than the window (scrolls with the selection).
+    int firstRow;
+
+    /// The header's sunset: a striped sun (yellow to pink) sinking behind a neon horizon.
+    static void Sunset(Graphics g, float cx, float cy, float rad, float horizon)
+    {
+        var box = new RectangleF(cx - rad, cy - rad, rad * 2, rad * 2);
+        var clip = g.Clip;
+        g.SetClip(new RectangleF(0, 0, 4000, horizon), CombineMode.Intersect);
+        using (var sun = new LinearGradientBrush(box, Color.FromArgb(150, Sun1), Color.FromArgb(150, Sun2), 90f))
+            g.FillEllipse(sun, box);
+        // retro stripes: gaps that widen towards the horizon
+        using (var gap = new SolidBrush(Color.FromArgb(255, 30, 10, 52)))
+            for (int k = 0; k < 6; k++)
+            {
+                float sy = cy + rad * (0.05f + k * 0.17f);
+                g.FillRectangle(gap, box.X - 2, sy, box.Width + 4, 1.2f + k * 0.9f);
+            }
+        g.Clip = clip;
+    }
+
+    /// Text with a soft neon glow in its own colour.
+    static void Neon(Graphics g, string s, Font f, Color c, float x, float y)
+    {
+        using (var glow = new SolidBrush(Color.FromArgb(45, c)))
+            foreach (var (dx, dy) in new[] { (-1.5f, 0f), (1.5f, 0f), (0f, -1.5f), (0f, 1.5f), (-1f, -1f), (1f, 1f) })
+                g.DrawString(s, f, glow, x + dx, y + dy);
+        using var b = new SolidBrush(c);
+        g.DrawString(s, f, b, x, y);
+    }
+
     void Draw(Graphics g)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -1298,48 +1437,70 @@ class Menu : Form
         using var sfRtlCenter = new StringFormat(StringFormatFlags.DirectionRightToLeft) { Alignment = StringAlignment.Center };
         using var sfLtr = new StringFormat();
         var sf = rtl ? sfRtl : sfLtr;
-        using (var bg = new LinearGradientBrush(new Rectangle(0, 0, Wd, Ht), Bg1, Bg2, 90f)) g.FillRectangle(bg, 0, 0, Wd, Ht);
-        using (var edge = new Pen(Line)) using (var rp = Round(new RectangleF(0.5f, 0.5f, Wd - 1, Ht - 1), 16)) g.DrawPath(edge, rp);
 
-        using var fTitle = new Font("Segoe UI Semibold", 8.5f);
-        using var fBig = new Font("Segoe UI Semibold", 20f);
+        // background: night purple, a pink haze over the header, the sun on the horizon
+        using (var bg = new LinearGradientBrush(new Rectangle(0, 0, Wd, Ht), Bg1, Bg2, 90f)) g.FillRectangle(bg, 0, 0, Wd, Ht);
+        using (var haze = new LinearGradientBrush(new RectangleF(0, 0, Wd, 92), Color.FromArgb(70, Accent), Color.FromArgb(0, Accent), 90f))
+            g.FillRectangle(haze, 0, 0, Wd, 92);
+        Sunset(g, rtl ? 86 : Wd / 2f, 62, 40, 88);
+        using (var hz = new Pen(Color.FromArgb(200, Accent2), 1.2f)) g.DrawLine(hz, 14, 88, Wd - 14, 88);
+        using (var hzGlow = new Pen(Color.FromArgb(50, Accent2), 4f)) g.DrawLine(hzGlow, 14, 88, Wd - 14, 88);
+        // neon edge
+        using (var rp = Round(new RectangleF(1.5f, 1.5f, Wd - 3, Ht - 3), 16))
+        {
+            using (var glow = new Pen(Color.FromArgb(55, Accent), 5f)) g.DrawPath(glow, rp);
+            using (var edge = new Pen(Line, 1.4f)) g.DrawPath(edge, rp);
+        }
+
+        using var fTitle = new Font(HeadFont, 15f, FontStyle.Bold);
+        using var fBig = new Font(HeadFont, 21f, FontStyle.Bold);
         using var fRow = new Font("Segoe UI", 10.5f);
         using var fVal = new Font("Segoe UI Semibold", 9f);
         using var fSmall = new Font("Segoe UI", 8.5f);
-        using var fTab = new Font("Segoe UI Semibold", 8f);
+        using var fTab = new Font(HeadFont, 8.5f, FontStyle.Bold);
         using var accent = new SolidBrush(Accent);
+        using var accent2 = new SolidBrush(Accent2);
         using var text = new SolidBrush(TextC);
         using var dim = new SolidBrush(Dim);
 
-        // ust: baslik + fps
+        // top: brand + fps
         float avg = hist.Count > 0 ? hist.Average(h => h.ms) : ms;
         string fps = ms > 0 ? (1000 / Math.Max(avg, 1)).ToString("0.0", Inv) : "--";
         var fpsSz = g.MeasureString(fps, fBig);
         string unit = "fps";
         var unitSz = g.MeasureString(unit, fSmall);
         string sub = ms > 0 ? $"{avg.ToString("0.0", Inv)} ms · {T("10 s average")}" : T("waiting for the game");
+        Color fpsC = ms <= 0 ? Dim : avg < 50 ? Good : avg < 85 ? Warn : Bad;
+        var brandSz = g.MeasureString(Brand, fTitle);
         if (rtl)
         {
-            var titleSz = g.MeasureString("OLD WOLF", fTitle);
-            g.DrawString("OLD WOLF", fTitle, accent, Wd - 18 - titleSz.Width, 16);
-            g.DrawString(T("mod menu"), fSmall, dim, new RectangleF(130, 16.5f, Wd - 18 - titleSz.Width - 134, 20), sfRtl);
-            using (var fb = new SolidBrush(ms <= 0 ? Dim : avg < 50 ? Good : avg < 85 ? Warn : Bad)) g.DrawString(fps, fBig, fb, 18, 6);
+            float bx = Wd - 18 - brandSz.Width;
+            using (var bb = new LinearGradientBrush(new RectangleF(bx, 10, brandSz.Width, brandSz.Height), Accent, Accent2, 0f))
+            {
+                Neon(g, Brand, fTitle, Color.FromArgb(0, 0, 0, 0), bx, 10);
+                g.DrawString(Brand, fTitle, bb, bx, 10);
+            }
+            g.DrawString(T("mod menu"), fSmall, dim, new RectangleF(130, 16.5f, bx - 134, 20), sfRtl);
+            Neon(g, fps, fBig, fpsC, 18, 6);
             g.DrawString(unit, fSmall, dim, 18 + fpsSz.Width - 4, 22);
-            g.DrawString(sub, fSmall, dim, new RectangleF(130, 36, Wd - 148, 20), sfRtl);
+            g.DrawString(sub, fSmall, dim, new RectangleF(130, 38, Wd - 148, 20), sfRtl);
         }
         else
         {
-            g.DrawString("OLD WOLF", fTitle, accent, 18, 16);
-            g.DrawString(T("mod menu"), fSmall, dim, 18 + g.MeasureString("OLD WOLF", fTitle).Width, 16.5f);
+            using (var glow = new SolidBrush(Color.FromArgb(50, Accent)))
+                foreach (var (dx, dy) in new[] { (-1.5f, 0f), (1.5f, 0f), (0f, -1.5f), (0f, 1.5f) })
+                    g.DrawString(Brand, fTitle, glow, 16 + dx, 10 + dy);
+            using (var bb = new LinearGradientBrush(new RectangleF(16, 10, brandSz.Width, brandSz.Height), Accent, Accent2, 0f))
+                g.DrawString(Brand, fTitle, bb, 16, 10);
+            g.DrawString(T("mod menu"), fSmall, dim, 18 + brandSz.Width - 4, 17.5f);
             float fpsX = Wd - 18 - unitSz.Width - fpsSz.Width + 4;
-            using (var fb = new SolidBrush(ms <= 0 ? Dim : avg < 50 ? Good : avg < 85 ? Warn : Bad)) g.DrawString(fps, fBig, fb, fpsX, 6);
+            Neon(g, fps, fBig, fpsC, fpsX, 6);
             g.DrawString(unit, fSmall, dim, Wd - 18 - unitSz.Width, 22);
-            g.DrawString(sub, fSmall, dim, 18, 36);
+            g.DrawString(sub, fSmall, dim, 18, 38);
         }
 
-        // kare suresi grafigi (son 10 sn)
-        var gr = new RectangleF(18, 58, Wd - 36, 28);
-        Fill(g, Color.FromArgb(14, 255, 255, 255), gr, 6);
+        // frame time graph (last 10 s), along the horizon
+        var gr = new RectangleF(18, 56, Wd - 36, 28);
         var pts = hist.ToArray();
         if (pts.Length > 1)
         {
@@ -1355,19 +1516,15 @@ class Menu : Form
                 area.AddLines(line);
                 area.AddLine(line[^1].X, gr.Bottom - 2, line[0].X, gr.Bottom - 2);
                 area.CloseFigure();
-                using var ab = new SolidBrush(Color.FromArgb(46, Accent));
+                using var ab = new LinearGradientBrush(gr, Color.FromArgb(90, Accent2), Color.FromArgb(0, Accent2), 90f);
                 g.FillPath(ab, area);
             }
-            using (var lp = new Pen(Accent, 1.6f)) g.DrawLines(lp, line);
+            using (var lg = new Pen(Color.FromArgb(60, Accent2), 4f)) g.DrawLines(lg, line);
+            using (var lp = new Pen(Accent2, 1.6f)) g.DrawLines(lp, line);
             g.Clip = clip;
         }
-        else
-        {
-            using var dp = new Pen(Color.FromArgb(50, 255, 255, 255)) { DashStyle = DashStyle.Dash };
-            g.DrawLine(dp, gr.X + 6, gr.Y + gr.Height / 2, gr.Right - 6, gr.Y + gr.Height / 2);
-        }
 
-        // sekmeler (sigmazsa alt satira)
+        // tabs (to the next line when they do not fit)
         float tx = rtl ? Wd - 18 : 18, ty = 98;
         tabHits.Clear();
         rowHits.Clear();
@@ -1378,34 +1535,39 @@ class Menu : Form
             RectangleF r;
             if (rtl)
             {
-                if (tx - w < 18) { tx = Wd - 18; ty += 30; }
-                r = new RectangleF(tx - w, ty, w, 24);
+                if (tx - w < 18) { tx = Wd - 18; ty += 28; }
+                r = new RectangleF(tx - w, ty, w, 22);
                 tx -= w + 4;
             }
             else
             {
-                if (tx + w > Wd - 18) { tx = 18; ty += 30; }
-                r = new RectangleF(tx, ty, w, 24);
+                if (tx + w > Wd - 18) { tx = 18; ty += 28; }
+                r = new RectangleF(tx, ty, w, 22);
                 tx += w + 4;
             }
             tabHits.Add((r, n));
             if (n == page)
             {
-                Fill(g, Accent, r, 12);
-                using var dark = new SolidBrush(Color.FromArgb(24, 18, 12));
-                if (rtl) g.DrawString(s, fTab, dark, new RectangleF(r.X, r.Y + 4.5f, r.Width, 18), sfRtlCenter);
-                else g.DrawString(s, fTab, dark, r.X + 6, r.Y + 4.5f);
+                using (var tp = Round(r, 11))
+                {
+                    using (var tg = new LinearGradientBrush(r, Accent, Violet, 0f)) g.FillPath(tg, tp);
+                    using var tgl = new Pen(Color.FromArgb(90, Accent), 3f);
+                    g.DrawPath(tgl, tp);
+                }
+                if (rtl) g.DrawString(s, fTab, text, new RectangleF(r.X, r.Y + 4f, r.Width, 18), sfRtlCenter);
+                else g.DrawString(s, fTab, text, r.X + 6, r.Y + 4f);
             }
             else
             {
-                Fill(g, Color.FromArgb(18, 255, 255, 255), r, 12);
-                if (rtl) g.DrawString(s, fTab, dim, new RectangleF(r.X, r.Y + 4.5f, r.Width, 18), sfRtlCenter);
-                else g.DrawString(s, fTab, dim, r.X + 6, r.Y + 4.5f);
+                Fill(g, Color.FromArgb(22, 255, 255, 255), r, 11);
+                using (var tp = Round(r, 11)) using (var tb = new Pen(Color.FromArgb(60, Accent2))) g.DrawPath(tb, tp);
+                if (rtl) g.DrawString(s, fTab, dim, new RectangleF(r.X, r.Y + 4f, r.Width, 18), sfRtlCenter);
+                else g.DrawString(s, fTab, dim, r.X + 6, r.Y + 4f);
             }
         }
-        float y = ty + 36;
+        float y = ty + 34;
 
-        // SHADERS sayfasi: durum karti
+        // SHADERS page: status card
         if (pages[page] == ShaderPage)
         {
             bool noLog = !preview && tail.Path == null;
@@ -1424,7 +1586,7 @@ class Menu : Form
                 : building ? F("{0} draws a frame skipped, none being built", tail.Dropped)
                 : tail.FpsSeen ? T("no stutter from shader building") : "";
             using var hb = new SolidBrush(sc);
-            using var fh = new Font("Segoe UI Semibold", 11f);
+            using var fh = new Font(HeadFont, 11f, FontStyle.Bold);
             if (rtl)
             {
                 using (var dot = new SolidBrush(sc)) g.FillEllipse(dot, card.Right - 23, card.Y + 15, 9, 9);
@@ -1452,29 +1614,44 @@ class Menu : Form
             y += 68;
         }
 
-        // satirlar
+        // rows: 30 px each, less on full pages; past 26 px a page scrolls with the selection
         var rows = Rows;
-        // 30 px a row, less on full pages (TOOLS) so the last rows stay above the note card.
-        int rh = Math.Clamp((int)((Ht - 134 - y) / Math.Max(rows.Count, 1)), 22, 30);
-        for (int n = 0; n < rows.Count; n++, y += rh)
+        float room = Ht - 134 - y;
+        int rh = Math.Clamp((int)(room / Math.Max(rows.Count, 1)), 26, 30);
+        int shown = Math.Max(1, (int)(room / rh));
+        if (rows.Count <= shown) firstRow = 0;
+        else
+        {
+            if (row < firstRow + 1) firstRow = Math.Max(0, row - 1);
+            if (row > firstRow + shown - 2) firstRow = Math.Min(rows.Count - shown, row - shown + 2);
+            firstRow = Math.Clamp(firstRow, 0, rows.Count - shown);
+        }
+        float rowsTop = y;
+        for (int n = firstRow; n < rows.Count && n < firstRow + shown; n++, y += rh)
         {
             var it = rows[n];
             bool on = n == row;
-            rowHits.Add((new RectangleF(12, y, Wd - 24, rh - 2), n));
+            var rr = new RectangleF(12, y, Wd - 24, rh - 2);
+            rowHits.Add((rr, n));
             if (on)
             {
-                Fill(g, SelBg, new RectangleF(12, y, Wd - 24, rh - 2), 8);
-                Fill(g, Accent, new RectangleF(rtl ? Wd - 15 : 12, y + 6, 3, rh - 14), 1.5f);
+                using (var sp = Round(rr, 8))
+                {
+                    using (var sb = new LinearGradientBrush(rr, SelBg, Color.FromArgb(120, SelBg), 0f)) g.FillPath(sb, sp);
+                    using var so = new Pen(Color.FromArgb(110, Accent), 1f);
+                    g.DrawPath(so, sp);
+                }
+                Fill(g, Accent2, new RectangleF(rtl ? Wd - 15 : 12, y + 6, 3, rh - 14), 1.5f);
             }
             bool locked = FgLocked(it);
-            using (var nb = new SolidBrush(locked ? Dim : on ? TextC : Color.FromArgb(200, TextC)))
+            using (var nb = new SolidBrush(locked ? Dim : on ? TextC : Color.FromArgb(205, TextC)))
             {
-                if (rtl) g.DrawString(ItemName(it), fRow, nb, new RectangleF(130, y + 5, Wd - 154, rh - 4), sfRtl);
-                else g.DrawString(ItemName(it), fRow, nb, 24, y + 5);
+                if (rtl) g.DrawString(ItemName(it), fRow, nb, new RectangleF(130, y + 4, Wd - 154, rh - 4), sfRtl);
+                else g.DrawString(ItemName(it), fRow, nb, new RectangleF(24, y + 4, Wd - 190, rh - 4));
             }
             float anchor = rtl ? 24 : Wd - 24;
             if (it.Run != null)
-                g.DrawString(rtl ? "‹" : "›", fRow, on ? accent : dim, rtl ? 24 : anchor - 8, y + 4);
+                g.DrawString(rtl ? "‹" : "›", fRow, on ? accent2 : dim, rtl ? 24 : anchor - 8, y + 3);
             else if (it.Info != null)
                 Pill(g, it.Info(), fVal, ToneColor(it.Tone()), anchor, y, rh - 2, false, rtl, sfRtlCenter);
             else if (it.IsGroup)
@@ -1487,31 +1664,48 @@ class Menu : Form
                 Pill(g, T("OFF"), fVal, Neutral, anchor, y, rh - 2, false, rtl, sfRtlCenter);
             else
             {
-                string v = it.Mul != null && it.At >= 0 ? (it.Steps[it.At] == 0 ? T("OFF") : "x" + it.Steps[it.At].ToString("0.##", Inv))
+                string v = it.Labels != null ? (it.At >= 0 ? T(it.Labels[it.At]) : GfxGameText(it))
+                    : it.Mul != null && it.At >= 0 ? (it.Steps[it.At] == 0 ? T("OFF") : "x" + it.Steps[it.At].ToString("0.##", Inv))
                     : it.At >= 0 ? it.Steps[it.At].ToString("0.##", Inv) : it.Rva != 0 ? (ReadF(it.Rva)?.ToString("0.##", Inv) ?? "-") : T("default");
                 float pillAnchor = rtl ? anchor + (on ? 12 : 0) : anchor - (on ? 12 : 0);
                 Pill(g, v, fVal, it.At >= 0 ? Accent : Neutral, pillAnchor, y, rh - 2, on, rtl, sfRtlCenter);
             }
         }
+        // scroll bar
+        if (rows.Count > shown)
+        {
+            var track = new RectangleF(rtl ? 5 : Wd - 8, rowsTop, 3, shown * rh - 2);
+            Fill(g, Color.FromArgb(30, 255, 255, 255), track, 1.5f);
+            float th = Math.Max(16, track.Height * shown / rows.Count);
+            float tyb = track.Y + (track.Height - th) * firstRow / Math.Max(1, rows.Count - shown);
+            Fill(g, Accent2, new RectangleF(track.X, tyb, 3, th), 1.5f);
+        }
 
-        // aciklama karti
+        // note card
         var note = new RectangleF(18, Ht - 128, Wd - 36, 80);
         Fill(g, Card, note, 10);
+        using (var np = Round(note, 10)) using (var nbo = new Pen(Color.FromArgb(70, Violet))) g.DrawPath(nbo, np);
+        using (var nl = new LinearGradientBrush(new RectangleF(note.X + 10, note.Y, note.Width - 20, 2), Accent, Accent2, 0f))
+            g.FillRectangle(nl, note.X + 10, note.Y, note.Width - 20, 1.5f);
         if (row < rows.Count)
         {
             var cur = rows[row];
-            using var nb = new SolidBrush(Color.FromArgb(205, 210, 220));
+            using var nb = new SolidBrush(Color.FromArgb(222, 212, 240));
             string noteText = FgLocked(cur)
                 ? T("Frame gen was started off. Turn it on in the launcher (Frame generation), then start the game again.")
                 : T(cur.Note);
-            g.DrawString(noteText, fSmall, nb, new RectangleF(note.X + 12, note.Y + 7, note.Width - 24, 50), sf);
+            bool flags = cur.NoteFlags is { Length: > 0 };
+            g.DrawString(noteText, fSmall, nb, new RectangleF(note.X + 12, note.Y + 7, note.Width - 24, flags ? 32 : 50), sf);
+            if (flags)
+                using (var wb = new SolidBrush(Warn))
+                    g.DrawString(string.Join(" · ", cur.NoteFlags.Select(T)), fSmall, wb, new RectangleF(note.X + 12, note.Y + 39, note.Width - 24, 18), sf);
             // 12-04 (user): the default under every note, so a changed value can be put back.
-            string def = cur.IsGroup ? T(cur.DefOff ? "OFF" : "ON") : cur.Def;
+            string def = cur.IsGroup ? T(cur.DefOff ? "OFF" : "ON") : cur.Labels != null ? GfxDefaultText(cur) : cur.Def;
             if (def != null)
-                g.DrawString(F("Default: {0}", def), fSmall, accent, new RectangleF(note.X + 12, note.Bottom - 22, note.Width - 24, 18), sf);
+                g.DrawString(F("Default: {0}", def), fSmall, accent2, new RectangleF(note.X + 12, note.Bottom - 22, note.Width - 24, 18), sf);
         }
 
-        // alt: tuslar ya da mesaj
+        // bottom: keys or a message
         float fy = Ht - 36;
         if (DateTime.Now < infoTill)
         {
@@ -1534,8 +1728,9 @@ class Menu : Form
             var (k, label) = keys[idx];
             var (kw, lw) = widths[idx];
             var kr = new RectangleF(kx, fy, kw, 20);
-            Fill(g, Color.FromArgb(30, 255, 255, 255), kr, 5);
-            g.DrawString(k, fTab, text, kr.X + 4, kr.Y + 3);
+            Fill(g, Color.FromArgb(26, 255, 255, 255), kr, 5);
+            using (var kp = Round(kr, 5)) using (var kb = new Pen(Color.FromArgb(90, Accent2))) g.DrawPath(kb, kp);
+            g.DrawString(k, fTab, accent2, kr.X + 4, kr.Y + 3);
             kx += kw + 3;
             if (rtl) g.DrawString(label, fSmall, dim, new RectangleF(kx, fy + 2, lw + 2, 18), sfRtl);
             else g.DrawString(label, fSmall, dim, kx, fy + 2);
@@ -1624,6 +1819,10 @@ class Menu : Form
         }
         all.First(x => x.Key == "sprays").Rate = 2;
         all.First(x => x.Key == "lod").At = 3;
+        // sample game values and a few changed native graphics rows
+        foreach (var x in all.Where(x => x.GfxKey != null)) gfxGame[x.GfxKey] = x.Steps[x.Steps.Length - 1];
+        foreach (var (k, at) in new[] { ("gfx.directional_shadow_quality", 0), ("gfx.global_illumination_quality", 1), ("gfx.lighting_quality", 1), ("gfx.frame_rate", 0) })
+            if (all.FirstOrDefault(x => x.Key == k) is { } gx) gx.At = at;
         using var bmp = new Bitmap(Width, Height);
         using (var g = Graphics.FromImage(bmp)) { g.Clear(Color.FromArgb(60, 70, 80)); g.SetClip(Region, CombineMode.Replace); Draw(g); }
         bmp.Save(file, ImageFormat.Png);
