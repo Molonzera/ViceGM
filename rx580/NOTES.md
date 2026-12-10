@@ -1,4 +1,7 @@
-# victory-rx580: technical notes (simo-rx580 runtime)
+# ViceGM: technical notes (from victory-rx580, the simo-rx580 runtime)
+
+ViceGM keeps these notes from its base (bymsec's victory-rx580) as they were; what ViceGM adds is in the
+"Native graphics settings (ViceGM)" section below and in the [README](../README.md). Credits: [CREDITS.md](../CREDITS.md).
 
 This branch is **Simo's (@Nharzallah) fork of VIctory** (SimLauncher source, as received 2026-11-28) with RX 580 changes on top. The main work is Simo's. VIctory itself is by Marvisak and contributors. License: GPL-3.0-or-later.
 

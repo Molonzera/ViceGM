@@ -14453,10 +14453,11 @@ impl Meter {
                     }
                 }
         });
-        let base_title = std::env::var("VICTORY_WINDOW_TITLE")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| "SimLauncher".to_owned());
+        // ViceGM first; the launcher's own title (Old Wolf's credits Simo's runtime) kept after it.
+        let base_title = match std::env::var("VICTORY_WINDOW_TITLE").ok().filter(|s| !s.trim().is_empty()) {
+            Some(t) => format!("ViceGM | {t}"),
+            None => "ViceGM".to_owned(),
+        };
         let mult = crate::igpu_fg::shown_multiplier();
         let text = if mult >= 2 {
             let shown_fps = crate::igpu_fg::display_fps().unwrap_or(fps * f64::from(mult));
@@ -15776,7 +15777,7 @@ fn make_window(width: u32, height: u32) -> windows::core::Result<HWND> {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             CLASS,
-            w!("SimLauncher"),
+            w!("ViceGM"),
             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
             CW_USEDEFAULT,
             CW_USEDEFAULT,

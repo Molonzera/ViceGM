@@ -1,6 +1,6 @@
 [package]
 name = "victory"
-description = "Command-line front end: inspect, census, convert, run."
+description = "ViceGM (a VIctory fork for older GPUs such as the RX 580): command-line front end: inspect, census, convert, run."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
